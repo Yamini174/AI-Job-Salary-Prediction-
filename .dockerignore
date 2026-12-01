@@ -1,0 +1,13 @@
+.git
+.github
+.venv
+venv
+__pycache__
+*.pyc
+.pytest_cache
+.ipynb_checkpoints
+mlruns
+mlflow.db
+prediction_logs.csv
+data_drift/drift_alert_history.json
+salary_model_candidate.pkl

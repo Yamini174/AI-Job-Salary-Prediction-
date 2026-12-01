@@ -25,11 +25,8 @@ __pycache__/
 /data_drift/comparison_data.csv
 /data_drift/data_drift_report.html
 
-# DVC pointers (no remote configured yet)
-/X_features.csv.dvc
-/ai_job_dataset.csv.dvc
-/ai_job_salary_engineered.csv.dvc
-/y_target.csv.dvc
+# DVC tracking files should be committed to Git
+
 
 # Generated EDA outputs
 /salary_by_experience.png
@@ -39,3 +36,5 @@ __pycache__/
 
 # Old duplicate application file
 /app.py.txt
+
+prediction_logs.csv
