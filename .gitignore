@@ -9,8 +9,11 @@
 /mlflow.db
 /mlartifacts/
 
-# Duplicate model copy (keep salary_model.pkl)
+# Duplicate model copy
 /ai_job_salary_model.pkl/
+
+# Candidate model (keep production model)
+salary_model_candidate.pkl
 
 # Generated archive
 /y_target.zip
@@ -24,9 +27,12 @@ __pycache__/
 /data_drift/reference_data.csv
 /data_drift/comparison_data.csv
 /data_drift/data_drift_report.html
+/data_drift/production_data_drift_report.html
+/data_drift/recent_predictions_drift_report.html
+/data_drift/drift_alert_history.json
 
-# DVC tracking files should be committed to Git
-
+# Generated retraining decisions
+/retraining_decision.json
 
 # Generated EDA outputs
 /salary_by_experience.png
@@ -34,7 +40,19 @@ __pycache__/
 /top_10_job_salaries.png
 /top_10_job_salaries.csv
 
+# Local backup scripts
+/app_backup.py
+/compare_candidate.py
+
+# Backup CSV files
+/docker_prediction_logs_backup.csv
+/prediction_logs_before_docker_merge_backup.csv
+/prediction_logs_before_test_cleanup_backup.csv
+
 # Old duplicate application file
 /app.py.txt
 
+# Local prediction logs
 prediction_logs.csv
+
+# DVC tracking files should be committed to Git
