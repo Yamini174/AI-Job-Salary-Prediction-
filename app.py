@@ -7,6 +7,7 @@ from pathlib import Path
 from datetime import datetime, timezone
 import streamlit.components.v1 as components
 
+
 # --------------------------------------------------
 # PAGE CONFIGURATION
 # --------------------------------------------------
@@ -18,9 +19,14 @@ st.set_page_config(
 )
 
 BASE_DIR = Path(__file__).resolve().parent
+
 MODEL_FILE = BASE_DIR / "salary_model.pkl"
+
 LOG_FILE = BASE_DIR / "prediction_logs.csv"
+PRODUCTION_LOG_FILE = BASE_DIR / "production_prediction_logs.csv"
+
 DRIFT_DIR = BASE_DIR / "data_drift"
+
 
 # --------------------------------------------------
 # CUSTOM CSS
@@ -161,6 +167,7 @@ hr {
 </style>
 """, unsafe_allow_html=True)
 
+
 # --------------------------------------------------
 # LOAD PRODUCTION MODEL
 # --------------------------------------------------
@@ -174,32 +181,61 @@ def load_model():
 try:
     model = load_model()
     model_ready = True
+
 except Exception as error:
     model_ready = False
     st.error(f"Could not load production model: {error}")
+
 
 # --------------------------------------------------
 # PREDICTION LOGGING
 # --------------------------------------------------
 
-def log_prediction(input_data, predicted_salary):
+def log_prediction(input_data, predicted_salary, prediction_type):
 
-    log_data = input_data.copy()
+    timestamp = datetime.now(timezone.utc).isoformat()
 
-    log_data["predicted_salary"] = predicted_salary
+    # Preserve existing prediction history structure.
+    history_data = input_data.copy()
 
-    log_data["prediction_timestamp"] = datetime.now(
-        timezone.utc
-    ).isoformat()
+    history_data["predicted_salary"] = predicted_salary
+    history_data["prediction_timestamp"] = timestamp
 
-    file_exists = LOG_FILE.exists()
+    if LOG_FILE.exists():
 
-    log_data.to_csv(
+        existing_columns = pd.read_csv(
+            LOG_FILE,
+            nrows=0
+        ).columns.tolist()
+
+        history_data = history_data.reindex(
+            columns=existing_columns
+        )
+
+    history_data.to_csv(
         LOG_FILE,
         mode="a",
-        header=not file_exists,
+        header=not LOG_FILE.exists(),
         index=False
     )
+
+    # Save only production-labelled predictions
+    # to the separate production log.
+    if prediction_type == "Production":
+
+        production_data = input_data.copy()
+
+        production_data["predicted_salary"] = predicted_salary
+        production_data["prediction_type"] = prediction_type
+        production_data["prediction_timestamp"] = timestamp
+
+        production_data.to_csv(
+            PRODUCTION_LOG_FILE,
+            mode="a",
+            header=not PRODUCTION_LOG_FILE.exists(),
+            index=False
+        )
+
 
 # --------------------------------------------------
 # LOAD PREDICTION HISTORY
@@ -212,6 +248,7 @@ def load_logs():
 
     try:
         return pd.read_csv(LOG_FILE)
+
     except Exception:
         return pd.DataFrame()
 
@@ -219,10 +256,38 @@ def load_logs():
 logs = load_logs()
 
 if not logs.empty and "predicted_salary" in logs.columns:
+
     logs["predicted_salary"] = pd.to_numeric(
         logs["predicted_salary"],
         errors="coerce"
     )
+
+
+# --------------------------------------------------
+# LOAD PRODUCTION PREDICTION HISTORY
+# --------------------------------------------------
+
+def load_production_logs():
+
+    if not PRODUCTION_LOG_FILE.exists():
+        return pd.DataFrame()
+
+    try:
+        return pd.read_csv(PRODUCTION_LOG_FILE)
+
+    except Exception:
+        return pd.DataFrame()
+
+
+production_logs = load_production_logs()
+
+if not production_logs.empty and "predicted_salary" in production_logs.columns:
+
+    production_logs["predicted_salary"] = pd.to_numeric(
+        production_logs["predicted_salary"],
+        errors="coerce"
+    )
+
 
 # --------------------------------------------------
 # SIDEBAR
@@ -266,13 +331,22 @@ with st.sidebar:
     else:
         st.error("Production model unavailable")
 
-    st.metric("Total Predictions", len(logs))
+    st.metric(
+        "Total Predictions",
+        len(logs)
+    )
+
+    st.metric(
+        "Production Predictions",
+        len(production_logs)
+    )
 
     if not logs.empty and "predicted_salary" in logs.columns:
 
         average_salary = logs["predicted_salary"].mean()
 
         if pd.notna(average_salary):
+
             st.metric(
                 "Average Predicted Salary",
                 f"${average_salary:,.2f}"
@@ -282,6 +356,7 @@ with st.sidebar:
 
     st.caption("AI Job Salary Prediction")
     st.caption("End-to-End MLOps Project")
+
 
 # --------------------------------------------------
 # LIVE PREDICTION PAGE
@@ -348,6 +423,25 @@ if page == "Live Prediction":
     ]
 
     with st.form("salary_prediction_form"):
+
+        st.markdown("#### Prediction Classification")
+
+        prediction_type = st.selectbox(
+            "Select Prediction Type",
+            ["Test / Demo", "Production"],
+            index=0,
+            help=(
+                "Choose Test / Demo for experimentation. "
+                "Choose Production only for production-labelled usage."
+            )
+        )
+
+        st.caption(
+            "Test / Demo predictions are excluded from the separate "
+            "production prediction log."
+        )
+
+        st.divider()
 
         st.markdown("#### 💼 Job Details")
 
@@ -532,7 +626,8 @@ if page == "Live Prediction":
 
                 log_prediction(
                     input_data,
-                    predicted_salary
+                    predicted_salary,
+                    prediction_type
                 )
 
                 st.session_state["last_prediction"] = predicted_salary
@@ -546,10 +641,25 @@ if page == "Live Prediction":
                     f"${predicted_salary:,.2f} USD"
                 )
 
+                if prediction_type == "Production":
+
+                    st.success(
+                        "Production prediction saved successfully."
+                    )
+
+                else:
+
+                    st.info(
+                        "Test / Demo prediction saved. "
+                        "It was not added to the production-only log."
+                    )
+
                 st.caption("Prediction recorded successfully.")
 
             except Exception as error:
+
                 st.error(f"Prediction failed: {error}")
+
 
 # --------------------------------------------------
 # DASHBOARD PAGE
@@ -630,6 +740,30 @@ elif page == "Dashboard":
 
         st.info("No prediction history available yet.")
 
+    st.divider()
+
+    st.markdown("### Production Prediction Summary")
+
+    st.metric(
+        "Production Predictions",
+        len(production_logs)
+    )
+
+    if not production_logs.empty:
+
+        st.dataframe(
+            production_logs.tail(10),
+            use_container_width=True,
+            hide_index=True
+        )
+
+    else:
+
+        st.info(
+            "No new Production predictions recorded yet."
+        )
+
+
 # --------------------------------------------------
 # MODEL ANALYTICS PAGE
 # --------------------------------------------------
@@ -668,11 +802,17 @@ elif page == "Model Analytics":
 
         st.metric("Total Predictions", len(logs))
 
+        st.metric(
+            "Production Predictions",
+            len(production_logs)
+        )
+
         if not logs.empty and "predicted_salary" in logs.columns:
 
             average_salary = logs["predicted_salary"].mean()
 
             if pd.notna(average_salary):
+
                 st.metric(
                     "Average Predicted Salary",
                     f"${average_salary:,.2f}"
@@ -713,6 +853,7 @@ elif page == "Model Analytics":
         hide_index=True
     )
 
+
 # --------------------------------------------------
 # DRIFT MONITORING PAGE
 # --------------------------------------------------
@@ -741,13 +882,16 @@ elif page == "Drift Monitoring":
         DRIFT_DIR / "production_data_drift_report.html"
     )
 
-    # LOAD ALERT HISTORY
+    # --------------------------------------------------
+    # LOAD HISTORICAL ALERTS
+    # --------------------------------------------------
 
     alert_history = []
 
     if ALERT_FILE.exists():
 
         try:
+
             with open(ALERT_FILE, "r", encoding="utf-8") as file:
                 alert_history = json.load(file)
 
@@ -755,85 +899,154 @@ elif page == "Drift Monitoring":
                 alert_history = []
 
         except Exception as error:
-            st.error(f"Could not load alert history: {error}")
 
-    # LATEST ALERT
-
-    st.markdown("### 🚨 Latest Drift Alert")
-
-    if alert_history:
-
-        latest_alert = alert_history[-1]
-
-        if isinstance(latest_alert, dict):
-
-            alert_status = str(
-                latest_alert.get(
-                    "status",
-                    latest_alert.get("alert", "Unknown")
-                )
+            st.error(
+                f"Could not load alert history: {error}"
             )
 
-            alert_message = str(
-                latest_alert.get(
-                    "message",
-                    latest_alert.get("details", "No details available.")
-                )
+    # --------------------------------------------------
+    # CURRENT PRODUCTION MONITORING STATUS
+    # --------------------------------------------------
+
+    st.markdown("### 🚨 Current Production Drift Status")
+
+    production_record_count = 0
+    production_data_available = False
+
+    if not PRODUCTION_LOG_FILE.exists():
+
+        st.info(
+            "NOT EVALUATED — No production-labelled predictions "
+            "are available yet. Make production-labelled predictions "
+            "before running production drift monitoring."
+        )
+
+    else:
+
+        try:
+
+            current_production_data = pd.read_csv(
+                PRODUCTION_LOG_FILE
             )
 
-            alert_timestamp = str(
-                latest_alert.get(
-                    "timestamp",
-                    "Timestamp unavailable"
-                )
-            )
+            if current_production_data.empty:
 
-            if "detected" in alert_status.lower() or (
-                "drift" in alert_status.lower()
-                and "no drift" not in alert_status.lower()
-                and "not detected" not in alert_status.lower()
-            ):
-
-                st.error(
-                    f"⚠️ {alert_status}\n\n{alert_message}"
-                )
-
-            elif "no drift" in alert_status.lower() or (
-                "not detected" in alert_status.lower()
-            ):
-
-                st.success(
-                    f"✅ {alert_status}\n\n{alert_message}"
+                st.info(
+                    "NOT EVALUATED — The production prediction "
+                    "log is empty."
                 )
 
             else:
 
-                st.warning(
-                    f"{alert_status}\n\n{alert_message}"
+                production_record_count = len(
+                    current_production_data
                 )
 
-            st.caption(f"Last checked: {alert_timestamp}")
+                production_data_available = True
 
-        else:
-            st.warning("The latest alert has an unexpected format.")
+                if not PRODUCTION_REPORT.exists():
 
-    else:
+                    st.warning(
+                        "PRODUCTION DATA AVAILABLE — "
+                        "Run the production drift monitoring script "
+                        "to evaluate current data."
+                    )
 
-        st.info(
-            "No drift alerts recorded yet. "
-            "Generate a monitoring report and run drift_alert.py."
-        )
+                else:
+
+                    production_log_time = (
+                        PRODUCTION_LOG_FILE.stat().st_mtime
+                    )
+
+                    report_time = (
+                        PRODUCTION_REPORT.stat().st_mtime
+                    )
+
+                    if report_time < production_log_time:
+
+                        st.warning(
+                            "NOT EVALUATED — New production predictions "
+                            "were recorded after the latest drift report. "
+                            "Regenerate the production drift report."
+                        )
+
+                    else:
+
+                        report_html = PRODUCTION_REPORT.read_text(
+                            encoding="utf-8",
+                            errors="ignore"
+                        ).lower()
+
+                        if "no dataset drift detected" in report_html:
+
+                            st.success(
+                                "NO DATA DRIFT DETECTED — "
+                                "The latest production drift report "
+                                "does not indicate dataset drift."
+                            )
+
+                        elif "dataset drift is detected" in report_html:
+
+                            st.error(
+                                "DRIFT DETECTED — The latest production "
+                                "drift report confirms data drift. "
+                                "Investigate changes in production "
+                                "input distributions."
+                            )
+
+                        else:
+
+                            st.warning(
+                                "NOT EVALUATED — The latest report "
+                                "does not contain a recognized drift "
+                                "status. Review the Evidently report."
+                            )
+
+                        report_timestamp = datetime.fromtimestamp(
+                            report_time
+                        ).astimezone().strftime("%Y-%m-%d %H:%M:%S")
+
+                        st.caption(
+                            f"Latest production drift report: "
+                            f"{report_timestamp}"
+                        )
+
+        except pd.errors.EmptyDataError:
+
+            st.info(
+                "NOT EVALUATED — The production prediction "
+                "log contains no readable records."
+            )
+
+        except Exception as error:
+
+            st.error(
+                f"Could not evaluate production drift status: {error}"
+            )
+
+    st.metric(
+        "Production-Labelled Prediction Records",
+        production_record_count
+    )
+
+    st.caption(
+        "Current status is determined from the latest production "
+        "drift report and its freshness relative to production data. "
+        "Historical alerts are displayed separately."
+    )
 
     st.divider()
 
-    # ALERT SUMMARY
+    # --------------------------------------------------
+    # HISTORICAL ALERT SUMMARY
+    # --------------------------------------------------
 
-    st.markdown("### 📊 Monitoring Summary")
+    st.markdown("### 📊 Historical Monitoring Summary")
 
     total_alerts = len(alert_history)
 
-    drift_alerts = 0
-    no_drift_alerts = 0
+    historical_drift_alerts = 0
+    historical_no_drift_alerts = 0
 
     for alert in alert_history:
 
@@ -847,22 +1060,47 @@ elif page == "Drift Monitoring":
             ).lower()
 
             if "no drift" in status or "not detected" in status:
-                no_drift_alerts += 1
+
+                historical_no_drift_alerts += 1
 
             elif "drift" in status and "unknown" not in status:
-                drift_alerts += 1
 
-    col1, col2, col3 = st.columns(3)
+                historical_drift_alerts += 1
 
-    col1.metric("Total Alerts", total_alerts)
-    col2.metric("Drift Detected", drift_alerts)
-    col3.metric("No Drift", no_drift_alerts)
+    col1, col2, col3, col4 = st.columns(4)
+
+    col1.metric(
+        "Historical Alerts",
+        total_alerts
+    )
+
+    col2.metric(
+        "Historical Drift Alerts",
+        historical_drift_alerts
+    )
+
+    col3.metric(
+        "Historical No-Drift Alerts",
+        historical_no_drift_alerts
+    )
+
+    col4.metric(
+        "Production Predictions",
+        production_record_count
+    )
+
+    st.caption(
+        "Historical alert counts are preserved records. "
+        "They do not represent the current production drift status."
+    )
 
     st.divider()
 
-    # ALERT HISTORY
+    # --------------------------------------------------
+    # HISTORICAL ALERT HISTORY
+    # --------------------------------------------------
 
-    st.markdown("### 📋 Drift Alert History")
+    st.markdown("### 📋 Historical Alert History")
 
     if alert_history:
 
@@ -877,7 +1115,7 @@ elif page == "Drift Monitoring":
                         "timestamp",
                         "Not available"
                     ),
-                    "Status": alert.get(
+                    "Historical Status": alert.get(
                         "status",
                         alert.get("alert", "Unknown")
                     ),
@@ -899,11 +1137,15 @@ elif page == "Drift Monitoring":
 
     else:
 
-        st.info("Alert history is currently empty.")
+        st.info(
+            "No historical alerts have been recorded yet."
+        )
 
     st.divider()
 
+    # --------------------------------------------------
     # EVIDENTLY DRIFT REPORTS
+    # --------------------------------------------------
 
     st.markdown("### 📈 Evidently Data Drift Reports")
 
@@ -948,7 +1190,9 @@ elif page == "Drift Monitoring":
 
     st.divider()
 
+    # --------------------------------------------------
     # MONITORING COMMANDS
+    # --------------------------------------------------
 
     st.markdown("### ⚙️ Monitoring Commands")
 
@@ -961,5 +1205,7 @@ elif page == "Drift Monitoring":
 
     st.caption(
         "Alerts are recorded locally in "
-        "data_drift/drift_alert_history.json."
+        "data_drift/drift_alert_history.json. "
+        "Historical alerts are retained separately from current "
+        "production monitoring status."
     )

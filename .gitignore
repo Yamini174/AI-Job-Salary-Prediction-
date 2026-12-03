@@ -56,3 +56,13 @@ __pycache__/
 prediction_logs.csv
 
 # DVC tracking files should be committed to Git
+
+# Production prediction data
+/production_prediction_logs.csv
+
+# Local Python backup files
+/app_backup_*.py
+/data_drift/*_backup_*.py
+
+# Generated diagnostic report
+/data_drift/normalized_drift_diagnostic_report.html

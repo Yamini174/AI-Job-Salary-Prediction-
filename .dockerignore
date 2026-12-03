@@ -9,5 +9,6 @@ __pycache__
 mlruns
 mlflow.db
 prediction_logs.csv
-data_drift/drift_alert_history.json
 salary_model_candidate.pkl
+production_prediction_logs.csv
+data_drift/drift_alert_history.json

@@ -1,17 +1,16 @@
-
 import pickle
 import pandas as pd
 import numpy as np
-import os
 
-# Load both models
+# Load production model
 with open("salary_model.pkl", "rb") as f:
     model1 = pickle.load(f)
 
-with open(os.path.join(
-    "ai_job_salary_model.pkl",
-    "ai_job_salary_model (1).pkl"
-), "rb") as f:
+# Load second saved model
+with open(
+    "ai_job_salary_model.pkl/ai_job_salary_model (1).pkl",
+    "rb"
+) as f:
     model2 = pickle.load(f)
 
 # Load the same sample input
